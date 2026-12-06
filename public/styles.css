@@ -379,6 +379,91 @@ textarea:focus {
   color: #e6dfd1;
 }
 
+.score-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1.1rem;
+  border-radius: 14px;
+  background: var(--green);
+  color: #fbf7f0;
+  margin-bottom: 1rem;
+}
+
+.score-num {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #f3d285;
+}
+
+.clue-slot {
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.clue-slot--unlocked {
+  background: #fffdf8;
+  border-color: var(--gold);
+}
+
+.clue-slot--locked {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.trivia-options {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.75rem;
+}
+
+.trivia-option {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.trivia-option:hover:not(:disabled) {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+}
+
+.reveal-hero {
+  text-align: center;
+  padding: 1.75rem 1.25rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #173528 0%, #24503d 65%, #305f4a 100%);
+  color: #fbf7f0;
+  border: 2px solid var(--gold);
+}
+
+.reveal-name {
+  font-size: clamp(1.75rem, 5vw, 2.3rem);
+  font-weight: 800;
+  color: #f3d285;
+  margin: 0.35rem 0 0.5rem;
+}
+
+.wishlist-pill {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(243, 210, 133, 0.35);
+  border-radius: 10px;
+  padding: 0.65rem 0.9rem;
+  color: #fff;
+  text-align: left;
+}
+
 .hidden {
   display: none !important;
 }

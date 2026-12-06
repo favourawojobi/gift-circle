@@ -1,6 +1,11 @@
 import { getStore } from "@netlify/blobs";
 import { computeDerangement } from "./draw.js";
 import {
+  getQuestionById,
+  initializeGameForCircle,
+  sanitizePlayerGameView,
+} from "./game.js";
+import {
   generateJoinCode,
   getCircleByCode,
   getCircleByOrganiserToken,
@@ -329,6 +334,7 @@ export default async (req, context) => {
     circle.draw = draw;
     circle.status = "drawn";
     circle.drawnAt = new Date().toISOString();
+    circle.game = initializeGameForCircle(circle);
     await saveCircle(circle);
 
     return json({
@@ -362,6 +368,98 @@ export default async (req, context) => {
       },
       members: circle.members.map((m) => ({ id: m.id, name: m.name })),
       matchSealed: circle.status === "drawn",
+      game: circle.status === "drawn" ? sanitizePlayerGameView(circle, member.id) : null,
+    });
+  }
+
+  // Phase 2: Answer a trivia question to unlock the next clue
+  if (pathname === "/api/member/trivia" && req.method === "POST") {
+    const body = await readJson(req);
+    if (!body) return badRequest("Invalid JSON body.");
+
+    const ctx = await getMemberContextByToken(body.token);
+    if (!ctx) return json({ error: "Invalid personal member link." }, 404);
+
+    const { circle, member } = ctx;
+    if (circle.status !== "drawn" || !circle.game?.[member.id]) {
+      return badRequest("The draw has not been run yet.");
+    }
+
+    const state = circle.game[member.id];
+    if (state.revealed) {
+      return badRequest("You have already revealed your match.");
+    }
+
+    const slot = Number(body.slot);
+    const optionIndex = Number(body.optionIndex);
+    if (!Number.isInteger(slot) || slot < 0 || slot > 2) {
+      return badRequest("Invalid trivia question slot.");
+    }
+    if (state.questionSolved[slot]) {
+      return badRequest("That trivia question is already solved.");
+    }
+
+    const q = getQuestionById(state.questionIds[slot]);
+    if (!q || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= q.options.length) {
+      return badRequest("Invalid answer choice.");
+    }
+
+    if (optionIndex === q.answerIndex) {
+      const firstTry = (state.questionAttempts[slot] || 0) === 0;
+      if (firstTry) {
+        state.firstTryCorrect = (state.firstTryCorrect || 0) + 1;
+      }
+      state.questionSolved[slot] = true;
+      state.unlockedClues = Math.min(3, (state.unlockedClues || 0) + 1);
+      await saveCircle(circle);
+
+      return json({
+        correct: true,
+        firstTry,
+        message: firstTry
+          ? "Spot on! First-try bonus (+10) & clue unlocked!"
+          : "Correct! Clue unlocked.",
+        game: sanitizePlayerGameView(circle, member.id),
+      });
+    }
+
+    state.questionAttempts[slot] = (state.questionAttempts[slot] || 0) + 1;
+    await saveCircle(circle);
+
+    return json({
+      correct: false,
+      message: "Not quite — give it another try!",
+      game: sanitizePlayerGameView(circle, member.id),
+    });
+  }
+
+  // Phase 2: Reveal match (requires at least 1 unlocked clue)
+  if (pathname === "/api/member/reveal" && req.method === "POST") {
+    const body = await readJson(req);
+    if (!body) return badRequest("Invalid JSON body.");
+
+    const ctx = await getMemberContextByToken(body.token);
+    if (!ctx) return json({ error: "Invalid personal member link." }, 404);
+
+    const { circle, member } = ctx;
+    if (circle.status !== "drawn" || !circle.game?.[member.id]) {
+      return badRequest("The draw has not been run yet.");
+    }
+
+    const state = circle.game[member.id];
+    if ((state.unlockedClues || 0) < 1) {
+      return badRequest("Unlock at least 1 clue before revealing your match.");
+    }
+
+    if (!state.revealed) {
+      state.revealed = true;
+      state.revealedAt = new Date().toISOString();
+      await saveCircle(circle);
+    }
+
+    return json({
+      ok: true,
+      game: sanitizePlayerGameView(circle, member.id),
     });
   }
 

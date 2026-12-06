@@ -573,7 +573,7 @@ async function renderOrganiserLobby(token) {
   }
 }
 
-async function renderMemberView(token) {
+async function renderMemberView(token, feedback = null) {
   appEl.innerHTML = `<section class="card"><p>Loading your circle...</p></section>`;
   let data;
   try {
@@ -592,47 +592,212 @@ async function renderMemberView(token) {
     return;
   }
 
-  const isDrawn = data.status === "drawn";
-  appEl.innerHTML = `
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
-        <span class="pill ${isDrawn ? "pill--red" : "pill--green"}">
-          Playing as ${escapeHtml(data.member.name)}
-        </span>
-        <button class="btn btn--ghost btn--sm" type="button" id="mem-refresh">Refresh</button>
+  if (data.status !== "drawn" || !data.game) {
+    appEl.innerHTML = `
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <span class="pill pill--green">Playing as ${escapeHtml(data.member.name)}</span>
+          <button class="btn btn--ghost btn--sm" type="button" id="mem-refresh">Refresh</button>
+        </div>
+        <h2 style="margin-top:0.65rem;">${escapeHtml(data.circleName)}</h2>
+        ${data.budgetHint ? `<p>Budget hint: <strong>${escapeHtml(data.budgetHint)}</strong></p>` : ""}
+        <div class="alert alert--success" style="margin-top:1rem;margin-bottom:0;">
+          Waiting for the organiser to close the circle and run the draw.
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>Circle Members (${data.members.length})</h3>
+        <div class="stack">
+          ${data.members
+            .map(
+              (m) => `
+            <div class="list-item">
+              <strong>${escapeHtml(m.name)}${m.id === data.member.id ? " (You)" : ""}</strong>
+            </div>
+          `
+            )
+            .join("")}
+        </div>
+      </section>
+    `;
+    document.getElementById("mem-refresh").addEventListener("click", () => renderMemberView(token));
+    return;
+  }
+
+  const game = data.game;
+
+  if (game.revealed && game.revealedMatch) {
+    const match = game.revealedMatch;
+    appEl.innerHTML = `
+      <div class="score-bar">
+        <div>
+          <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Your Score</div>
+          <div class="score-num">${game.score} pts</div>
+        </div>
+        <div style="text-align:right;font-size:0.85rem;opacity:0.9;">
+          <div>Clues unlocked: ${game.unlockedClues}/3</div>
+          <div>First-try trivia: +${game.firstTryCorrect * 10} pts</div>
+        </div>
       </div>
-      <h2 style="margin-top:0.65rem;">${escapeHtml(data.circleName)}</h2>
-      ${data.budgetHint ? `<p>Budget hint: <strong>${escapeHtml(data.budgetHint)}</strong></p>` : ""}
 
-      ${
-        isDrawn
-          ? `<div class="seal-box" style="margin-top:1rem;">
-               <h3>Your Match is Sealed</h3>
-               <p>The server has drawn everyone's Secret Santa. Clue hunt &amp; trivia unlock in Phase 2!</p>
-             </div>`
-          : `<div class="alert alert--success" style="margin-top:1rem;margin-bottom:0;">
-               Waiting for the organiser to close the circle and run the draw.
-             </div>`
-      }
-    </section>
+      <section class="card">
+        <div class="reveal-hero">
+          <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="14" y="28" width="36" height="24" rx="4" fill="#fbf7f0" />
+            <rect x="29" y="28" width="6" height="24" fill="#a62639" />
+            <rect x="10" y="16" width="36" height="8" rx="3" transform="rotate(-10 10 16)" fill="#c99738" />
+          </svg>
+          <div style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.08em;opacity:0.9;">
+            You are Secret Santa for
+          </div>
+          <div class="reveal-name">${escapeHtml(match.name)}</div>
+          ${data.budgetHint ? `<p style="color:#e6dfd1;margin-bottom:1rem;">Budget guide: <strong>${escapeHtml(data.budgetHint)}</strong></p>` : ""}
+
+          <div class="stack" style="max-width:440px;margin:0 auto;">
+            ${match.wishlist
+              .map(
+                (item, i) => `
+              <div class="wishlist-pill">
+                <strong>Wish ${i + 1}:</strong> ${escapeHtml(item)}
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+          <p style="color:#e6dfd1;font-size:0.88rem;margin-top:1rem;margin-bottom:0;">
+            Fun fact: "${escapeHtml(match.funFact)}"
+          </p>
+        </div>
+
+        <div class="alert alert--success" style="margin-top:1rem;margin-bottom:0;">
+          Match revealed! Next up in Phase 3: Guess Your Santa + Super Sleuth Leaderboard.
+        </div>
+      </section>
+    `;
+    return;
+  }
+
+  const nextQuestion = game.trivia.find((q) => !q.solved);
+
+  appEl.innerHTML = `
+    <div class="score-bar">
+      <div>
+        <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Running Score</div>
+        <div class="score-num">${game.score} pts</div>
+      </div>
+      <div style="text-align:right;font-size:0.83rem;opacity:0.9;">
+        <div>Start 300 · Clue -50 · First-try +10</div>
+        <div>Clues unlocked: <strong>${game.unlockedClues}/3</strong></div>
+      </div>
+    </div>
+
+    ${
+      feedback
+        ? `<div class="alert ${feedback.ok ? "alert--success" : "alert--error"}">${escapeHtml(feedback.text)}</div>`
+        : ""
+    }
 
     <section class="card">
-      <h3>Circle Members (${data.members.length})</h3>
-      <div class="stack">
-        ${data.members
-          .map(
-            (m) => `
-          <div class="list-item">
-            <strong>${escapeHtml(m.name)}${m.id === data.member.id ? " (You)" : ""}</strong>
-          </div>
-        `
-          )
+      <div class="seal-box" style="margin-bottom:1rem;">
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="margin-bottom:0.35rem;">
+          <rect x="4" y="10" width="16" height="11" rx="2" fill="#fbf7f0" />
+          <rect x="3" y="7" width="18" height="4" rx="1.5" fill="#a62639" />
+          <rect x="10.5" y="7" width="3" height="14" fill="#c99738" />
+        </svg>
+        <h2 style="color:#fbf7f0;margin-bottom:0.25rem;">Your Match is Sealed</h2>
+        <p style="margin-bottom:0;">
+          Answer holiday trivia to unlock clues (-50 pts each), or reveal early after 1+ clue to keep more points!
+        </p>
+      </div>
+
+      <h3>Clues (${game.unlockedClues}/3)</h3>
+      <div class="stack" style="margin-bottom:1rem;">
+        ${[0, 1, 2]
+          .map((idx) => {
+            const clue = game.earnedClues[idx];
+            if (clue) {
+              return `
+                <div class="clue-slot clue-slot--unlocked">
+                  <span class="pill" style="margin-bottom:0.35rem;">${escapeHtml(clue.title)}</span>
+                  <p style="margin:0;color:var(--ink);font-weight:600;">${escapeHtml(clue.text)}</p>
+                </div>
+              `;
+            }
+            return `
+              <div class="clue-slot clue-slot--locked">
+                <strong>Clue ${idx + 1} · Locked</strong>
+                <span class="meta-text">Answer a holiday trivia question below to unlock (-50 pts).</span>
+              </div>
+            `;
+          })
           .join("")}
       </div>
+
+      <div class="btn-row btn-row--left">
+        <button class="btn btn--primary" type="button" id="reveal-btn" ${game.canReveal ? "" : "disabled"}>
+          ${game.canReveal ? "Reveal My Match Now" : "Unlock at least 1 clue to reveal"}
+        </button>
+      </div>
     </section>
+
+    ${
+      nextQuestion
+        ? `<section class="card">
+             <span class="pill pill--red">Holiday Trivia · Question ${nextQuestion.slot + 1} of 3</span>
+             <h3 style="margin-top:0.6rem;">${escapeHtml(nextQuestion.prompt)}</h3>
+             <p class="meta-text">First-try correct earns +10 pts. Wrong answers just let you try again!</p>
+             <div class="trivia-options">
+               ${nextQuestion.options
+                 .map(
+                   (opt, idx) => `
+                 <button class="trivia-option" type="button" data-slot="${nextQuestion.slot}" data-opt="${idx}">
+                   ${escapeHtml(opt)}
+                 </button>
+               `
+                 )
+                 .join("")}
+             </div>
+           </section>`
+        : ""
+    }
   `;
 
-  document.getElementById("mem-refresh").addEventListener("click", () => renderMemberView(token));
+  document.querySelectorAll(".trivia-option").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      document.querySelectorAll(".trivia-option").forEach((b) => (b.disabled = true));
+      try {
+        const res = await api("/api/member/trivia", {
+          method: "POST",
+          body: JSON.stringify({
+            token,
+            slot: Number(btn.dataset.slot),
+            optionIndex: Number(btn.dataset.opt),
+          }),
+        });
+        renderMemberView(token, { ok: res.correct, text: res.message });
+      } catch (err) {
+        renderMemberView(token, { ok: false, text: err.message });
+      }
+    });
+  });
+
+  const revealBtn = document.getElementById("reveal-btn");
+  if (revealBtn && game.canReveal) {
+    revealBtn.addEventListener("click", async () => {
+      revealBtn.disabled = true;
+      revealBtn.textContent = "Unwrapping...";
+      try {
+        await api("/api/member/reveal", {
+          method: "POST",
+          body: JSON.stringify({ token }),
+        });
+        renderMemberView(token);
+      } catch (err) {
+        renderMemberView(token, { ok: false, text: err.message });
+      }
+    });
+  }
 }
 
 function route() {
