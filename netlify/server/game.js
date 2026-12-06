@@ -225,6 +225,15 @@ export function sanitizePlayerGameView(circle, memberId) {
     }
   }
 
+  let trueSantaName = null;
+  if (state.santaGuessMemberId) {
+    const trueSantaId = Object.keys(circle.draw || {}).find(
+      (giverId) => circle.draw[giverId] === memberId
+    );
+    const santaMember = circle.members.find((m) => m.id === trueSantaId);
+    trueSantaName = santaMember ? santaMember.name : null;
+  }
+
   return {
     unlockedClues,
     totalClues: 3,
@@ -237,5 +246,44 @@ export function sanitizePlayerGameView(circle, memberId) {
     score: computeScore(state),
     santaGuessMemberId: state.santaGuessMemberId || null,
     santaGuessCorrect: state.santaGuessCorrect,
+    trueSantaName,
   };
+}
+
+export function buildLeaderboard(circle, viewerMemberId) {
+  const rows = circle.members.map((m) => {
+    const st = circle.game?.[m.id] || {};
+    const guessed = Boolean(st.santaGuessMemberId);
+    return {
+      id: m.id,
+      name: m.name,
+      score: computeScore(st),
+      unlockedClues: st.unlockedClues || 0,
+      revealed: Boolean(st.revealed),
+      guessed,
+      santaGuessCorrect: st.santaGuessCorrect === true,
+      isYou: m.id === viewerMemberId,
+      isSuperSleuth: false,
+    };
+  });
+
+  const correctGuessers = rows.filter((r) => r.santaGuessCorrect);
+  if (correctGuessers.length > 0) {
+    const minClues = Math.min(...correctGuessers.map((r) => r.unlockedClues));
+    const sleuthCandidates = correctGuessers.filter((r) => r.unlockedClues === minClues);
+    const maxScore = Math.max(...sleuthCandidates.map((r) => r.score));
+    for (const r of rows) {
+      if (r.santaGuessCorrect && r.unlockedClues === minClues && r.score === maxScore) {
+        r.isSuperSleuth = true;
+      }
+    }
+  }
+
+  rows.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.unlockedClues !== b.unlockedClues) return a.unlockedClues - b.unlockedClues;
+    return a.name.localeCompare(b.name);
+  });
+
+  return rows;
 }

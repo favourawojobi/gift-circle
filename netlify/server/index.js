@@ -1,6 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { computeDerangement } from "./draw.js";
 import {
+  buildLeaderboard,
   getQuestionById,
   initializeGameForCircle,
   sanitizePlayerGameView,
@@ -460,6 +461,76 @@ export default async (req, context) => {
     return json({
       ok: true,
       game: sanitizePlayerGameView(circle, member.id),
+    });
+  }
+
+  // Phase 3: Guess Your Santa
+  if (pathname === "/api/member/guess" && req.method === "POST") {
+    const body = await readJson(req);
+    if (!body) return badRequest("Invalid JSON body.");
+
+    const ctx = await getMemberContextByToken(body.token);
+    if (!ctx) return json({ error: "Invalid personal member link." }, 404);
+
+    const { circle, member } = ctx;
+    if (circle.status !== "drawn" || !circle.game?.[member.id]) {
+      return badRequest("The draw has not been run yet.");
+    }
+
+    const state = circle.game[member.id];
+    if (!state.revealed) {
+      return badRequest("Reveal your match before guessing your Santa.");
+    }
+    if (state.santaGuessMemberId) {
+      return badRequest("You have already submitted your Guess Your Santa pick.");
+    }
+
+    const suspectId = String(body.suspectMemberId || "");
+    if (!suspectId || suspectId === member.id) {
+      return badRequest("Pick another member from your circle.");
+    }
+    const suspect = circle.members.find((m) => m.id === suspectId);
+    if (!suspect) {
+      return badRequest("Selected member was not found in this circle.");
+    }
+
+    const trueSantaId = Object.keys(circle.draw || {}).find(
+      (giverId) => circle.draw[giverId] === member.id
+    );
+    const correct = suspectId === trueSantaId;
+
+    state.santaGuessMemberId = suspectId;
+    state.santaGuessCorrect = correct;
+    state.guessedAt = new Date().toISOString();
+    await saveCircle(circle);
+
+    return json({
+      ok: true,
+      correct,
+      message: correct
+        ? "Brilliant sleuthing! You guessed your Santa (+200 pts)!"
+        : "Good try! Your Santa was someone else (+0 pts).",
+      game: sanitizePlayerGameView(circle, member.id),
+      leaderboard: buildLeaderboard(circle, member.id),
+    });
+  }
+
+  // Phase 3: Circle Leaderboard (only after member has revealed & guessed, or in demo)
+  if (pathname === "/api/member/leaderboard" && req.method === "GET") {
+    const token = url.searchParams.get("token");
+    if (!token) return badRequest("Member token is required.");
+
+    const ctx = await getMemberContextByToken(token);
+    if (!ctx) return json({ error: "Invalid personal member link." }, 404);
+
+    const { circle, member } = ctx;
+    if (circle.status !== "drawn" || !circle.game?.[member.id]) {
+      return badRequest("The draw has not been run yet.");
+    }
+
+    return json({
+      circleName: circle.name,
+      leaderboard: buildLeaderboard(circle, member.id),
     });
   }
 

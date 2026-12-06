@@ -628,6 +628,16 @@ async function renderMemberView(token, feedback = null) {
   const game = data.game;
 
   if (game.revealed && game.revealedMatch) {
+    if (game.santaGuessMemberId && !feedback?.stayOnMatch) {
+      await renderLeaderboardView(token, data, feedback);
+      return;
+    }
+
+    if (feedback?.showGuess) {
+      renderGuessSantaView(token, data);
+      return;
+    }
+
     const match = game.revealedMatch;
     appEl.innerHTML = `
       <div class="score-bar">
@@ -670,11 +680,24 @@ async function renderMemberView(token, feedback = null) {
           </p>
         </div>
 
-        <div class="alert alert--success" style="margin-top:1rem;margin-bottom:0;">
-          Match revealed! Next up in Phase 3: Guess Your Santa + Super Sleuth Leaderboard.
+        <div class="btn-row btn-row--left" style="margin-top:1.15rem;">
+          ${
+            game.santaGuessMemberId
+              ? `<button class="btn btn--secondary" type="button" id="to-board">Back to Leaderboard</button>`
+              : `<button class="btn btn--primary" type="button" id="to-guess">Next: Guess Your Santa (+200 pts) →</button>`
+          }
         </div>
       </section>
     `;
+
+    const toGuess = document.getElementById("to-guess");
+    if (toGuess) {
+      toGuess.addEventListener("click", () => renderGuessSantaView(token, data));
+    }
+    const toBoard = document.getElementById("to-board");
+    if (toBoard) {
+      toBoard.addEventListener("click", () => renderLeaderboardView(token, data));
+    }
     return;
   }
 
@@ -798,6 +821,149 @@ async function renderMemberView(token, feedback = null) {
       }
     });
   }
+}
+
+function renderGuessSantaView(token, data, errMsg = "") {
+  const suspects = data.members.filter((m) => m.id !== data.member.id);
+  appEl.innerHTML = `
+    <div class="score-bar">
+      <div>
+        <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Current Score</div>
+        <div class="score-num">${data.game.score} pts</div>
+      </div>
+      <div style="text-align:right;font-size:0.85rem;opacity:0.9;">
+        <div>Correct Santa guess: <strong>+200 pts</strong></div>
+      </div>
+    </div>
+
+    ${errMsg ? `<div class="alert alert--error">${escapeHtml(errMsg)}</div>` : ""}
+
+    <section class="card">
+      <span class="pill pill--red">Act 3 · Guess Your Santa</span>
+      <h2 style="margin-top:0.55rem;">Who drew YOU, ${escapeHtml(data.member.name)}?</h2>
+      <p>Pick the circle member you think is your Secret Santa. You get one guess — the server checks it against the true draw!</p>
+
+      <div class="trivia-options">
+        ${suspects
+          .map(
+            (m) => `
+          <button class="trivia-option suspect-btn" type="button" data-id="${escapeHtml(m.id)}">
+            ${escapeHtml(m.name)}
+          </button>
+        `
+          )
+          .join("")}
+      </div>
+
+      <div class="btn-row btn-row--left" style="margin-top:1rem;">
+        <button class="btn btn--ghost btn--sm" type="button" id="back-to-match">← Back to my match</button>
+      </div>
+    </section>
+  `;
+
+  document.getElementById("back-to-match").addEventListener("click", () => {
+    renderMemberView(token, { stayOnMatch: true });
+  });
+
+  document.querySelectorAll(".suspect-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      document.querySelectorAll(".suspect-btn").forEach((b) => (b.disabled = true));
+      try {
+        const res = await api("/api/member/guess", {
+          method: "POST",
+          body: JSON.stringify({ token, suspectMemberId: btn.dataset.id }),
+        });
+        renderMemberView(token, { ok: res.correct, text: res.message });
+      } catch (err) {
+        renderGuessSantaView(token, data, err.message);
+      }
+    });
+  });
+}
+
+async function renderLeaderboardView(token, data, feedback = null) {
+  let board;
+  try {
+    const res = await api(`/api/member/leaderboard?token=${encodeURIComponent(token)}`);
+    board = res.leaderboard;
+  } catch (err) {
+    appEl.innerHTML = `<section class="card"><div class="alert alert--error">${escapeHtml(err.message)}</div></section>`;
+    return;
+  }
+
+  const game = data.game;
+  const guessText = game.santaGuessCorrect
+    ? `You guessed right! ${game.trueSantaName ? `${game.trueSantaName} was your Secret Santa` : ""} (+200 pts).`
+    : `Not quite — your Secret Santa was ${game.trueSantaName || "another member"} (+0 pts).`;
+
+  appEl.innerHTML = `
+    <div class="score-bar">
+      <div>
+        <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Final Score</div>
+        <div class="score-num">${game.score} pts</div>
+      </div>
+      <div style="text-align:right;font-size:0.85rem;opacity:0.9;">
+        <div>Clues used: ${game.unlockedClues}/3</div>
+        <div>Santa guess: ${game.santaGuessCorrect ? "+200 pts" : "+0 pts"}</div>
+      </div>
+    </div>
+
+    <div class="alert ${game.santaGuessCorrect ? "alert--success" : "alert--error"}">
+      ${escapeHtml(feedback?.text || guessText)}
+    </div>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <span class="pill">Act 3 · Leaderboard</span>
+        <button class="btn btn--ghost btn--sm" type="button" id="lb-refresh">Refresh scores</button>
+      </div>
+      <h2 style="margin-top:0.55rem;">${escapeHtml(data.circleName)}</h2>
+      <p class="meta-text">Super Sleuth is crowned for guessing their Santa correctly using the fewest clues.</p>
+
+      <div class="stack">
+        ${board
+          .map(
+            (row, idx) => `
+          <div class="leader-row ${row.isSuperSleuth ? "leader-row--sleuth" : row.isYou ? "leader-row--you" : ""}">
+            <div>
+              <strong>
+                #${idx + 1} ${escapeHtml(row.name)}${row.isYou ? " (You)" : ""}
+                ${
+                  row.isSuperSleuth
+                    ? `<span class="sleuth-badge" style="margin-left:0.35rem;">
+                         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                           <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z"/>
+                         </svg>
+                         Super Sleuth
+                       </span>`
+                    : ""
+                }
+              </strong>
+              <span class="meta-text">
+                Clues: ${row.unlockedClues}/3 ·
+                ${row.guessed ? (row.santaGuessCorrect ? "Guessed Santa ✓" : "Missed Santa") : "Still playing"}
+              </span>
+            </div>
+            <div style="font-weight:800;font-size:1.05rem;">${row.score} pts</div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+
+      <p style="margin-top:1rem;margin-bottom:0.85rem;">
+        Happy gifting! Check your match's wishlist anytime using the button below.
+      </p>
+      <div class="btn-row btn-row--left">
+        <button class="btn btn--secondary" type="button" id="view-wishlist">View My Gift Match &amp; Wishlist</button>
+      </div>
+    </section>
+  `;
+
+  document.getElementById("lb-refresh").addEventListener("click", () => renderMemberView(token));
+  document.getElementById("view-wishlist").addEventListener("click", () => {
+    renderMemberView(token, { stayOnMatch: true });
+  });
 }
 
 function route() {
