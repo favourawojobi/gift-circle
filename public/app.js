@@ -76,7 +76,8 @@ function renderLanding(notice = "") {
         behind a 3-clue holiday trivia hunt — then guess who your Santa was.
       </p>
 
-      <div class="steps-grid">
+      <h3 style="margin-top:1.1rem;margin-bottom:0.5rem;">How it works</h3>
+      <div class="steps-grid" style="margin-top:0;">
         <div class="step-box">
           <span class="step-num">1</span>
           <strong>Create a circle</strong>
@@ -693,7 +694,7 @@ async function renderMemberView(token, feedback = null) {
               (m) => `
             <div class="list-item">
               <div>
-                <strong>${escapeHtml(m.name)}${m.id === data.member.id ? " (You)" : ""}</strong>
+                <strong>${escapeHtml(m.name)}${m.id === data.member.id && m.name !== "You" ? " (You)" : ""}</strong>
                 <span class="meta-text">Wishlist: ${escapeHtml((m.wishlist || []).join(", "))}</span>
               </div>
             </div>
@@ -810,8 +811,8 @@ async function renderMemberView(token, feedback = null) {
     </div>
 
     ${
-      feedback
-        ? `<div class="alert ${feedback.ok ? "alert--success" : "alert--error"}">${escapeHtml(feedback.text)}</div>`
+      feedback?.text && feedback.ok
+        ? `<div class="alert alert--success">${escapeHtml(feedback.text)}</div>`
         : ""
     }
 
@@ -864,6 +865,11 @@ async function renderMemberView(token, feedback = null) {
              <span class="pill pill--red">Holiday Trivia · Question ${nextQuestion.slot + 1} of 3</span>
              <h3 style="margin-top:0.6rem;">${escapeHtml(nextQuestion.prompt)}</h3>
              <p class="meta-text">First-try correct earns +10 pts. Wrong answers just let you try again!</p>
+             ${
+               feedback?.text && !feedback.ok
+                 ? `<div class="alert alert--error" style="margin-bottom:0.75rem;">${escapeHtml(feedback.text)}</div>`
+                 : ""
+             }
              <div class="trivia-options">
                ${nextQuestion.options
                  .map(
@@ -920,9 +926,10 @@ async function renderMemberView(token, feedback = null) {
 }
 
 function renderGuessSantaView(token, data, errMsg = "") {
+  const isDemo = Boolean(data.isDemo);
   const suspects = data.members.filter((m) => m.id !== data.member.id);
   appEl.innerHTML = `
-    ${isDemo ? demoBarHtml(2, "Unlock your clues") : ""}
+    ${isDemo ? demoBarHtml(4, "Guess Your Santa") : ""}
     <div class="score-bar">
       <div>
         <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Current Score</div>
@@ -937,7 +944,11 @@ function renderGuessSantaView(token, data, errMsg = "") {
 
     <section class="card">
       <span class="pill pill--red">Act 3 · Guess Your Santa</span>
-      <h2 style="margin-top:0.55rem;">Who drew YOU, ${escapeHtml(data.member.name)}?</h2>
+      <h2 style="margin-top:0.55rem;">${
+        data.member.name === "You"
+          ? "Who drew YOU?"
+          : `Who drew YOU, ${escapeHtml(data.member.name)}?`
+      }</h2>
       <p>Pick the circle member you think is your Secret Santa. You get one guess — the server checks it against the true draw!</p>
 
       <div class="trivia-options">
@@ -1028,7 +1039,7 @@ async function renderLeaderboardView(token, data, feedback = null) {
           <div class="leader-row ${row.isSuperSleuth ? "leader-row--sleuth" : row.isYou ? "leader-row--you" : ""}">
             <div>
               <strong>
-                #${idx + 1} ${escapeHtml(row.name)}${row.isYou ? " (You)" : ""}
+                #${idx + 1} ${escapeHtml(row.name)}${row.isYou && row.name !== "You" ? " (You)" : ""}
                 ${
                   row.isSuperSleuth
                     ? `<span class="sleuth-badge" style="margin-left:0.35rem;">
