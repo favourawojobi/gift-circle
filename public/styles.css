@@ -497,6 +497,25 @@ textarea:focus {
   background: #fffaf0;
 }
 
+.demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 1rem;
+  border-radius: 12px;
+  background: var(--gold-soft);
+  border: 1px solid #e6cb8e;
+  margin-bottom: 0.9rem;
+}
+
+.demo-step-label {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: #6a480a;
+}
+
 .hidden {
   display: none !important;
 }

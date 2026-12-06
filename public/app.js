@@ -123,8 +123,19 @@ function renderLanding(notice = "") {
     ${judgesStripHtml()}
   `;
 
-  document.getElementById("demo-btn").addEventListener("click", () => {
-    renderLanding("Demo Mode will be unlocked in Phase 4! Right now you can create & join real circles.");
+  document.getElementById("demo-btn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Preparing demo circle...";
+    try {
+      const demo = await api("/api/demo/start", { method: "POST" });
+      setQuery({ token: demo.memberToken, demo: "1" });
+      renderMemberView(demo.memberToken, { demoIntro: true });
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "Try the 2-minute demo";
+      renderLanding(err.message);
+    }
   });
 
   document.getElementById("create-nav-btn").addEventListener("click", () => {
@@ -573,6 +584,33 @@ async function renderOrganiserLobby(token) {
   }
 }
 
+function demoBarHtml(stepNum, stepTitle) {
+  return `
+    <div class="demo-bar">
+      <span class="demo-step-label">Step ${stepNum} of 5 — ${escapeHtml(stepTitle)}</span>
+      <button class="btn btn--ghost btn--sm" type="button" id="restart-demo-btn">Restart demo</button>
+    </div>
+  `;
+}
+
+function wireDemoRestart(isDemo) {
+  if (!isDemo) return;
+  const btn = document.getElementById("restart-demo-btn");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    btn.textContent = "Restarting...";
+    try {
+      const demo = await api("/api/demo/reset", { method: "POST" });
+      setQuery({ token: demo.memberToken, demo: "1" });
+      renderMemberView(demo.memberToken, { demoIntro: true });
+    } catch {
+      btn.disabled = false;
+      btn.textContent = "Restart demo";
+    }
+  });
+}
+
 async function renderMemberView(token, feedback = null) {
   appEl.innerHTML = `<section class="card"><p>Loading your circle...</p></section>`;
   let data;
@@ -626,6 +664,58 @@ async function renderMemberView(token, feedback = null) {
   }
 
   const game = data.game;
+  const isDemo = Boolean(data.isDemo);
+
+  // Demo Step 1: Meet the circle (when starting fresh with 0 clues and demoIntro not skipped)
+  const params = new URLSearchParams(window.location.search);
+  const showDemoIntro =
+    isDemo &&
+    !game.revealed &&
+    game.unlockedClues === 0 &&
+    !feedback?.skipDemoIntro &&
+    (feedback?.demoIntro || params.get("demo") === "1");
+
+  if (showDemoIntro) {
+    appEl.innerHTML = `
+      ${demoBarHtml(1, "Meet the circle")}
+      <section class="card">
+        <span class="pill pill--green">Demo Circle · 5 Players</span>
+        <h2 style="margin-top:0.55rem;">${escapeHtml(data.circleName)}</h2>
+        <p>
+          You're playing as <strong>You</strong>. Here is everyone in the circle and their wishlists.
+          The server has already run the Secret Santa draw and sealed your match!
+        </p>
+        ${data.budgetHint ? `<p class="meta-text">Budget guide: <strong>${escapeHtml(data.budgetHint)}</strong></p>` : ""}
+
+        <div class="stack" style="margin:1rem 0 1.25rem;">
+          ${data.members
+            .map(
+              (m) => `
+            <div class="list-item">
+              <div>
+                <strong>${escapeHtml(m.name)}${m.id === data.member.id ? " (You)" : ""}</strong>
+                <span class="meta-text">Wishlist: ${escapeHtml((m.wishlist || []).join(", "))}</span>
+              </div>
+            </div>
+          `
+            )
+            .join("")}
+        </div>
+
+        <button class="btn btn--primary" type="button" id="start-clue-hunt">
+          Start Clue Hunt →
+        </button>
+      </section>
+      ${judgesStripHtml()}
+    `;
+
+    wireDemoRestart(true);
+    document.getElementById("start-clue-hunt").addEventListener("click", () => {
+      setQuery({ token });
+      renderMemberView(token, { skipDemoIntro: true });
+    });
+    return;
+  }
 
   if (game.revealed && game.revealedMatch) {
     if (game.santaGuessMemberId && !feedback?.stayOnMatch) {
@@ -640,6 +730,7 @@ async function renderMemberView(token, feedback = null) {
 
     const match = game.revealedMatch;
     appEl.innerHTML = `
+      ${isDemo ? demoBarHtml(3, "Unwrap your match") : ""}
       <div class="score-bar">
         <div>
           <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Your Score</div>
@@ -688,8 +779,10 @@ async function renderMemberView(token, feedback = null) {
           }
         </div>
       </section>
+      ${isDemo ? judgesStripHtml() : ""}
     `;
 
+    wireDemoRestart(isDemo);
     const toGuess = document.getElementById("to-guess");
     if (toGuess) {
       toGuess.addEventListener("click", () => renderGuessSantaView(token, data));
@@ -704,6 +797,7 @@ async function renderMemberView(token, feedback = null) {
   const nextQuestion = game.trivia.find((q) => !q.solved);
 
   appEl.innerHTML = `
+    ${isDemo ? demoBarHtml(2, "Unlock your clues") : ""}
     <div class="score-bar">
       <div>
         <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Running Score</div>
@@ -784,8 +878,10 @@ async function renderMemberView(token, feedback = null) {
            </section>`
         : ""
     }
+    ${isDemo ? judgesStripHtml() : ""}
   `;
 
+  wireDemoRestart(isDemo);
   document.querySelectorAll(".trivia-option").forEach((btn) => {
     btn.addEventListener("click", async () => {
       document.querySelectorAll(".trivia-option").forEach((b) => (b.disabled = true));
@@ -826,6 +922,7 @@ async function renderMemberView(token, feedback = null) {
 function renderGuessSantaView(token, data, errMsg = "") {
   const suspects = data.members.filter((m) => m.id !== data.member.id);
   appEl.innerHTML = `
+    ${isDemo ? demoBarHtml(2, "Unlock your clues") : ""}
     <div class="score-bar">
       <div>
         <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Current Score</div>
@@ -859,8 +956,10 @@ function renderGuessSantaView(token, data, errMsg = "") {
         <button class="btn btn--ghost btn--sm" type="button" id="back-to-match">← Back to my match</button>
       </div>
     </section>
+    ${isDemo ? judgesStripHtml() : ""}
   `;
 
+  wireDemoRestart(isDemo);
   document.getElementById("back-to-match").addEventListener("click", () => {
     renderMemberView(token, { stayOnMatch: true });
   });
@@ -892,11 +991,13 @@ async function renderLeaderboardView(token, data, feedback = null) {
   }
 
   const game = data.game;
+  const isDemo = Boolean(data.isDemo);
   const guessText = game.santaGuessCorrect
     ? `You guessed right! ${game.trueSantaName ? `${game.trueSantaName} was your Secret Santa` : ""} (+200 pts).`
     : `Not quite — your Secret Santa was ${game.trueSantaName || "another member"} (+0 pts).`;
 
   appEl.innerHTML = `
+    ${isDemo ? demoBarHtml(5, "Super Sleuth Leaderboard") : ""}
     <div class="score-bar">
       <div>
         <div style="font-size:0.8rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.05em;">Final Score</div>
@@ -958,8 +1059,10 @@ async function renderLeaderboardView(token, data, feedback = null) {
         <button class="btn btn--secondary" type="button" id="view-wishlist">View My Gift Match &amp; Wishlist</button>
       </div>
     </section>
+    ${isDemo ? judgesStripHtml() : ""}
   `;
 
+  wireDemoRestart(isDemo);
   document.getElementById("lb-refresh").addEventListener("click", () => renderMemberView(token));
   document.getElementById("view-wishlist").addEventListener("click", () => {
     renderMemberView(token, { stayOnMatch: true });

@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import { createDemoCircle } from "./demo.js";
 import { computeDerangement } from "./draw.js";
 import {
   buildLeaderboard,
@@ -367,10 +368,20 @@ export default async (req, context) => {
         wishlist: member.wishlist,
         funFact: member.funFact,
       },
-      members: circle.members.map((m) => ({ id: m.id, name: m.name })),
+      members: circle.members.map((m) => ({
+        id: m.id,
+        name: m.name,
+        ...(circle.isDemo ? { wishlist: m.wishlist } : {}),
+      })),
       matchSealed: circle.status === "drawn",
       game: circle.status === "drawn" ? sanitizePlayerGameView(circle, member.id) : null,
     });
+  }
+
+  // Phase 4: Start or restart isolated Demo Mode
+  if ((pathname === "/api/demo/start" || pathname === "/api/demo/reset") && req.method === "POST") {
+    const demo = await createDemoCircle();
+    return json(demo, 201);
   }
 
   // Phase 2: Answer a trivia question to unlock the next clue
